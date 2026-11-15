@@ -120,6 +120,7 @@ router.get("/deliveries/:id/loss", authorize(MANAGER), finance.getLoss);
 router.put("/deliveries/:id/loss", authorize(MANAGER), finance.updateLoss);
 router.post("/deliveries/:id/loss/finalize", authorize(MANAGER), finance.finalizeLoss);
 router.get("/expenses", authorize(MANAGER, DRIVER), finance.listExpenses);
+router.get("/losses", authorize(MANAGER), finance.listLosses);
 router.post("/expenses/:expenseId/review", authorize(MANAGER), finance.reviewExpense);
 
 // ---------- Returns ----------

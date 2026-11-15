@@ -112,9 +112,14 @@ exports.listExpenses = async (req, res) => {
   if (req.query.status) filter.status = h.str(req.query.status, "status", { oneOf: ["submitted", "approved", "rejected"] });
   if (req.query.category) filter.category = h.str(req.query.category, "category", { oneOf: EXPENSE_CATEGORIES });
   if (req.query.scope) filter.scope = h.str(req.query.scope, "scope", { oneOf: EXPENSE_SCOPES });
+  if (req.query.from || req.query.to) {
+    filter.incurredAt = {};
+    if (req.query.from) filter.incurredAt.$gte = h.date(req.query.from, "from");
+    if (req.query.to) filter.incurredAt.$lte = h.date(req.query.to, "to");
+  }
   const p = h.paginate(req.query, { sortable: ["createdAt", "amount", "incurredAt"] });
   const [items, total] = await Promise.all([
-    ExpenseRecord.find(filter).populate("delivery", "deliveryNumber").populate("recordedBy", "name role").sort(p.sort).skip(p.skip).limit(p.limit).lean(),
+    ExpenseRecord.find(filter).populate({ path: "delivery", select: "deliveryNumber truck", populate: { path: "truck", select: "registrationNumber" } }).populate("recordedBy", "name role").sort(p.sort).skip(p.skip).limit(p.limit).lean(),
     ExpenseRecord.countDocuments(filter),
   ]);
   res.json(h.pageResult(items, total, p));
@@ -247,6 +252,27 @@ exports.finalizeLoss = async (req, res) => {
     return loss;
   });
   res.json({ success: true, data: result });
+};
+
+// Finalized loss assessments (for reports).
+exports.listLosses = async (req, res) => {
+  const filter = { status: req.query.status === "draft" ? "draft" : "finalized" };
+  if (req.query.from || req.query.to) {
+    filter.finalizedAt = {};
+    if (req.query.from) filter.finalizedAt.$gte = h.date(req.query.from, "from");
+    if (req.query.to) filter.finalizedAt.$lte = h.date(req.query.to, "to");
+  }
+  const p = h.paginate(req.query, { sortable: ["finalizedAt", "createdAt"], defaultSort: "-finalizedAt" });
+  const [items, total] = await Promise.all([
+    LossAssessment.find(filter)
+      .populate({ path: "delivery", select: "deliveryNumber order truck driver", populate: [{ path: "order", select: "orderNumber" }, { path: "truck", select: "registrationNumber" }, { path: "driver", select: "name" }] })
+      .sort(p.sort)
+      .skip(p.skip)
+      .limit(p.limit)
+      .lean(),
+    LossAssessment.countDocuments(filter),
+  ]);
+  res.json(h.pageResult(items, total, p));
 };
 
 // ---------- Invoices & payments ----------

@@ -119,6 +119,7 @@ Lists accept `page`, `limit` (≤100), `sort` (e.g. `-createdAt`) and filters sh
 | GET `/deliveries/:id/assessment` · POST `/assessment/approve {basis: buyer\|driver\|manager, items?, note}` · PUT `/assessment/responsibility {party, shares?, note}` | M (GET: B) | |
 | GET `/damage-reports?flagged=true&withDamage=true` | M | |
 | POST `/deliveries/:id/expenses` `{scope, category, amount \| fuel:{startL,purchasedL,endL,pricePerLitre}, returnRequest?, description}` | D (submitted) / M (approved) | |
+| GET `/losses?from=&to=` | M | Finalized losses for reports |
 | GET `/expenses` · POST `/expenses/:expenseId/review {status,note}` | M/D · M | |
 | GET `/deliveries/:id/costs` · GET/PUT `/deliveries/:id/loss` · POST `/loss/finalize` | M | |
 | POST `/returns` `{deliveryId,fishType,returnKg,decision,reason,destination,approveNow}` | M/D | |
