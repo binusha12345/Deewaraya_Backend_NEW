@@ -49,7 +49,8 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ["owner", "driver"],
+      // buyer / truck_driver / transport_manager belong to the transport module
+      enum: ["owner", "driver", "buyer", "truck_driver", "transport_manager"],
       required: [true, "Role is required"],
     },
         // Forgot Password Fields

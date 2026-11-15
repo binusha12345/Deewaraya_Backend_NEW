@@ -3,9 +3,11 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test tests/*.test.js",
     "dev": "nodemon --ext js server.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "test:transport:e2e": "node --test tests/transportFlow.integration.test.js",
+    "seed:transport": "node scripts/seedTransport.js"
   },
   "keywords": [],
   "author": "",
