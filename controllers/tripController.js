@@ -1,6 +1,7 @@
 const Boat = require("../models/Boat");
 const Trip = require("../models/Trip");
 const { calculateTripDistanceKm, getTrackableSegmentDistanceKm } = require("../utils/tripDistance");
+const { postSystemMessage } = require("../services/messageService");
 
 const validCoordinates = ({ latitude, longitude }) =>
   Number.isFinite(latitude) &&
@@ -138,6 +139,7 @@ const startTrip = async (req, res) => {
     await trip.populate("boat", "boatName registrationNumber boatType modelYear engineSerial engineType fuelCapacity horsepower boatStatus imageUrl owner");
     await trip.populate("boat.owner", "name email");
 
+    postSystemMessage(boat, `🚤 Trip started by ${req.user.name || "the driver"}.`);
     res.status(201).json({ trip });
   } catch (error) {
     console.error("Start trip error:", error.message);
@@ -182,6 +184,9 @@ const endTrip = async (req, res) => {
     trip.endedAt = recordedAt ? new Date(recordedAt) : new Date();
     trip.durationSeconds = Math.max(0, Math.round((trip.endedAt - trip.startedAt) / 1000));
     await trip.save();
+    const mins = Math.round(trip.durationSeconds / 60);
+    const duration = mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`;
+    postSystemMessage(trip.boat, `⚓ Trip ended — ${duration}, ${(trip.distanceKm || 0).toFixed(1)} km.`);
     await trip.populate("boat", "boatName registrationNumber boatType modelYear engineSerial engineType fuelCapacity horsepower boatStatus imageUrl owner");
     await trip.populate("boat.owner", "name email");
 
