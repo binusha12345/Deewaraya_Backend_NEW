@@ -134,11 +134,11 @@ const createMessage = async (data) => {
 };
 
 // Automatic message in a boat's thread (trip started/ended, weather, safe).
-const postSystemMessage = async (boatOrId, text, { important = false, kind = "system" } = {}) => {
+const postSystemMessage = async (boatOrId, text, { important = false, kind = "system", meta = null } = {}) => {
   try {
     const boat = boatOrId && boatOrId.owner ? boatOrId : await Boat.findById(boatOrId).select("owner driver").lean();
     if (!boat) return null;
-    const { message } = await createMessage({ boat: boat._id, owner: boat.owner?._id || boat.owner, driver: boat.driver?._id || boat.driver || null, senderRole: "system", kind, text, important });
+    const { message } = await createMessage({ boat: boat._id, owner: boat.owner?._id || boat.owner, driver: boat.driver?._id || boat.driver || null, senderRole: "system", kind, text, important, meta });
     return message;
   } catch (err) {
     console.warn("System message failed:", err.message);

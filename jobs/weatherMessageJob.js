@@ -31,7 +31,13 @@ const checkOnce = async () => {
       text: /^⚠️ Weather warning/,
       createdAt: { $gte: new Date(Date.now() - REPEAT_AFTER_MS) },
     });
-    if (!recent) await postSystemMessage(log.boat, weatherWarningText(log), { important: true });
+    if (!recent) {
+      const w = log.weather || {};
+      await postSystemMessage(log.boat, weatherWarningText(log), {
+        important: true,
+        meta: { key: "weather", params: { place: log.location?.placeName || "", wind: w.windSpeedKts, dir: w.windDirection || "", waves: w.estimatedWaveHeight || null } },
+      });
+    }
   }
 };
 

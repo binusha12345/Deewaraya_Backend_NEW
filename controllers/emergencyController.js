@@ -172,7 +172,7 @@ exports.markSafe = async (req, res) => {
     Message.updateMany({ boat: emergency.boatId._id, kind: "sos", pinned: true }, { pinned: false, pinnedAt: null })
       .then(() => emitTo([owner._id, req.user._id], "message:refresh", { boatId: String(emergency.boatId._id) }))
       .catch(() => {});
-    postSystemMessage(emergency.boatId._id, `✅ ${req.user.name || "The driver"} marked safe.`, { important: true });
+    postSystemMessage(emergency.boatId._id, `✅ ${req.user.name || "The driver"} marked safe.`, { important: true, meta: { key: "markedSafe", params: { name: req.user.name || "" } } });
 
     let whatsappSent = false;
     try {

@@ -30,6 +30,13 @@ const messageSchema = new mongoose.Schema(
       quantityKg: { type: Number, default: null },
       financeRecord: { type: mongoose.Schema.Types.ObjectId, ref: "DailyFinance", default: null },
     },
+    // System messages: what happened + values, so each user sees it in their own language.
+    meta: {
+      key: { type: String, default: null },
+      params: { type: mongoose.Schema.Types.Mixed, default: null },
+    },
+    // Cached machine translations of the text, e.g. { si: "...", en: "..." }
+    translations: { type: Map, of: String, default: undefined },
     important: { type: Boolean, default: false },
     pinned: { type: Boolean, default: false },
     pinnedAt: { type: Date, default: null },

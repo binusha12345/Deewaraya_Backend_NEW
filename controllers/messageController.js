@@ -234,20 +234,57 @@ exports.deleteMessage = async (req, res) => {
   res.json({ success: true, data: out });
 };
 
-// ---------- translate (English <-> Sinhala) ----------
+// ---------- translate (English <-> Sinhala), cached on the message ----------
+const SINHALA = /[඀-෿]/;
+const alreadyIn = (text, to) => (to === "si" ? SINHALA.test(text) : !SINHALA.test(text));
+
+const translateCached = async (m, to) => {
+  const text = m.text || "";
+  if (!text.trim() || alreadyIn(text, to)) return text;
+  const cached = m.translations?.get ? m.translations.get(to) : m.translations?.[to];
+  if (cached) return cached;
+  const translate = require("google-translate-api-x");
+  const r = await translate(text, { to, autoCorrect: false });
+  await Message.updateOne({ _id: m._id }, { $set: { [`translations.${to}`]: r.text } });
+  return r.text;
+};
+
 exports.translate = async (req, res) => {
   const m = await loadOwnMessage(req);
   if (!m || m.deletedAt) return fail(res, 404, "Message not found");
   const to = req.body?.to === "en" ? "en" : "si";
-  const text = m.text || (m.kind === "catch" ? `${m.catch.fishName} ${m.catch.quantityKg} kg` : "");
-  if (!text) return fail(res, 400, "Nothing to translate");
+  if (!m.text) return fail(res, 400, "Nothing to translate");
   try {
-    const translate = require("google-translate-api-x");
-    const r = await translate(text, { to, autoCorrect: false });
-    res.json({ success: true, data: { text: r.text, to } });
+    res.json({ success: true, data: { text: await translateCached(m, to), to } });
   } catch {
     fail(res, 502, "Translation is unavailable right now");
   }
+};
+
+// Translates many messages at once into the viewer's language (used automatically by the chat).
+exports.translateBatch = async (req, res) => {
+  const to = req.body?.to === "en" ? "en" : "si";
+  const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).filter(isId).slice(0, 40);
+  if (!ids.length) return res.json({ success: true, data: {} });
+  const me = String(req.user._id);
+  const docs = await Message.find({ _id: { $in: ids }, deletedAt: null, $or: [{ owner: me }, { driver: me }, { recipient: me }] })
+    .select("text translations kind quickKey meta")
+    .lean();
+  const out = {};
+  // A few at a time to stay friendly with the translation service.
+  for (let i = 0; i < docs.length; i += 5) {
+    await Promise.all(
+      docs.slice(i, i + 5).map(async (m) => {
+        if (m.meta?.key || (m.kind === "quick" && m.quickKey) || !m.text) return;
+        try {
+          out[String(m._id)] = await translateCached(m, to);
+        } catch {
+          /* leave untranslated */
+        }
+      })
+    );
+  }
+  res.json({ success: true, data: out, to });
 };
 
 // ---------- catch report -> owner's daily finance ----------

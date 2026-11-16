@@ -16,6 +16,7 @@ router.use(protect, authorize("owner", "driver"));
 router.get("/threads", c.listThreads);
 router.get("/unread-count", c.unreadCount);
 router.post("/broadcast", c.broadcast);
+router.post("/translate", c.translateBatch);
 router.get("/threads/:threadId/messages", c.listMessages);
 router.post("/threads/:threadId/messages", upload, c.sendMessage);
 router.post("/threads/:threadId/read", c.markRead);

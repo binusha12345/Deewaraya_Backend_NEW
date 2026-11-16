@@ -139,7 +139,7 @@ const startTrip = async (req, res) => {
     await trip.populate("boat", "boatName registrationNumber boatType modelYear engineSerial engineType fuelCapacity horsepower boatStatus imageUrl owner");
     await trip.populate("boat.owner", "name email");
 
-    postSystemMessage(boat, `🚤 Trip started by ${req.user.name || "the driver"}.`);
+    postSystemMessage(boat, `🚤 Trip started by ${req.user.name || "the driver"}.`, { meta: { key: "tripStarted", params: { name: req.user.name || "" } } });
     res.status(201).json({ trip });
   } catch (error) {
     console.error("Start trip error:", error.message);
@@ -186,7 +186,9 @@ const endTrip = async (req, res) => {
     await trip.save();
     const mins = Math.round(trip.durationSeconds / 60);
     const duration = mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`;
-    postSystemMessage(trip.boat, `⚓ Trip ended — ${duration}, ${(trip.distanceKm || 0).toFixed(1)} km.`);
+    postSystemMessage(trip.boat, `⚓ Trip ended — ${duration}, ${(trip.distanceKm || 0).toFixed(1)} km.`, {
+      meta: { key: "tripEnded", params: { minutes: mins, km: Number((trip.distanceKm || 0).toFixed(1)) } },
+    });
     await trip.populate("boat", "boatName registrationNumber boatType modelYear engineSerial engineType fuelCapacity horsepower boatStatus imageUrl owner");
     await trip.populate("boat.owner", "name email");
 
