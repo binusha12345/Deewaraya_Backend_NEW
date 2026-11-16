@@ -200,6 +200,9 @@ startConnectionMonitor(io);
 const { startWeatherMessageJob } = require("./jobs/weatherMessageJob");
 startWeatherMessageJob();
 
+const { startScheduledMessageJob } = require("./jobs/scheduledMessageJob");
+startScheduledMessageJob();
+
 // ==================== MARKET & FISH PRICE APIS ====================
 app.get("/api/market-prices", (req, res) => {
   try {

@@ -53,8 +53,9 @@ const emitTo = (userIds, event, payload) => {
   [...new Set(userIds.filter(Boolean).map(String))].forEach((id) => ioRef.to(`user:${id}`).emit(event, payload));
 };
 
-// Who should receive a message (everyone in the thread except the sender).
-const participants = (m) => [m.owner, m.driver, m.recipient].filter(Boolean).map(String);
+// Who is in a message's conversation (group messages carry their member list).
+const participants = (m) => [...new Set((m.members?.length ? m.members : [m.owner, m.driver, m.recipient]).filter(Boolean).map((x) => String(x._id || x)))];
+const audience = (m) => [...new Set([...participants(m), m.sender && String(m.sender._id || m.sender)].filter(Boolean))];
 const isRecipient = (m, userId) => participants(m).includes(String(userId)) && String(m.sender || "") !== String(userId);
 const recipientsOf = (m) => participants(m).filter((id) => id !== String(m.sender || ""));
 
@@ -160,6 +161,8 @@ module.exports = {
   setIo,
   attachMessageSocket,
   emitTo,
+  audience,
+  participants,
   isOnline,
   getLastSeen,
   isRecipient,

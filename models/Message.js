@@ -10,6 +10,9 @@ const messageSchema = new mongoose.Schema(
     owner: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     driver: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     recipient: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null, index: true }, // admin messages
+    // Group chat: owner id of the group + the members at the time of sending (owner + their drivers)
+    group: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null, index: true },
+    members: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }], default: undefined },
     sender: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     senderRole: { type: String, enum: ["owner", "driver", "system", "admin"], required: true },
     kind: { type: String, enum: KINDS, default: "text" },
@@ -37,6 +40,7 @@ const messageSchema = new mongoose.Schema(
     },
     // Cached machine translations of the text, e.g. { si: "...", en: "..." }
     translations: { type: Map, of: String, default: undefined },
+    reactions: { type: [{ user: { type: mongoose.Schema.Types.ObjectId, ref: "User" }, emoji: String, _id: false }], default: undefined },
     important: { type: Boolean, default: false },
     pinned: { type: Boolean, default: false },
     pinnedAt: { type: Date, default: null },

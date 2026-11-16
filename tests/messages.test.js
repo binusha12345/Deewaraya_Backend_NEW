@@ -64,3 +64,11 @@ test("weather warning text", () => {
   const t = weatherWarningText({ weather: { windSpeedKts: 24, windDirection: "SW", estimatedWaveHeight: 4.9 }, location: { placeName: "Beruwala" } });
   assert.match(t, /^⚠️ Weather warning near Beruwala: wind 24 kts from SW, waves about 4.9 m/);
 });
+
+test("group messages go to every member except the sender", () => {
+  const m = { group: "o", owner: "o", members: ["o", "d1", "d2"], sender: "d1" };
+  assert.deepEqual(svc.recipientsOf(m), ["o", "d2"]);
+  assert.equal(svc.isRecipient(m, "d2"), true);
+  assert.equal(svc.isRecipient(m, "d1"), false);
+  assert.deepEqual(svc.audience(m).sort(), ["d1", "d2", "o"]);
+});
