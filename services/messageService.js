@@ -92,7 +92,15 @@ const whatsappFallback = async (m, senderName) => {
   } catch {
     return;
   }
-  const targets = recipientsOf(m).filter((id) => shouldWhatsApp(m, id));
+  const { getSettings } = require("./userSettingsService");
+  const candidates = recipientsOf(m).filter((id) => shouldWhatsApp(m, id));
+  const targets = [];
+  for (const id of candidates) {
+    const s = await getSettings(id);
+    if (!s.messages.whatsappFallback) continue;
+    if (m.meta?.key === "weather" && !s.alerts.severeWeather) continue;
+    targets.push(id);
+  }
   if (!targets.length) return;
   const users = await User.find({ _id: { $in: targets } }).select("phone").lean();
   for (const u of users) {

@@ -178,6 +178,8 @@ app.use("/api/finance", financeRoutes);
 app.use("/api/financial", financeRoutes);
 app.use("/api/transport", require("./routes/transportRoutes"));
 app.use("/api/messages", require("./routes/messageRoutes"));
+app.use("/api/settings", require("./routes/settingsRoutes"));
+app.use("/api/dashboard", require("./routes/dashboardRoutes"));
 
 app.use("/api/translate", translateRoutes);
 app.use("/api/contact", require("./routes/contact"));
