@@ -1,6 +1,8 @@
 const axios = require("axios");
 const Boat = require("../models/Boat");
 const WeatherLog = require("../models/WeatherLog");
+const liveWeatherCache = new Map();
+const LIVE_WEATHER_CACHE_MS = 5 * 60 * 1000;
 
 // HELPER: Get OpenWeather API Key (supports both env names)
 const getApiKey = () => {
@@ -169,6 +171,54 @@ const fetchWeather = async (lat, lon) => {
   return weatherData;
 };
 
+const getWeatherMapTile = async (req, res) => {
+  const allowedLayers = new Set([
+    "temp_new",
+    "precipitation_new",
+    "clouds_new",
+    "wind_new",
+    "pressure_new",
+  ]);
+  const { layer, z, x, y } = req.params;
+  const zoom = Number(z);
+  const tileX = Number(x);
+  const tileY = Number(y);
+
+  if (
+    !allowedLayers.has(layer) ||
+    !Number.isInteger(zoom) ||
+    zoom < 0 ||
+    zoom > 18 ||
+    !Number.isInteger(tileX) ||
+    !Number.isInteger(tileY) ||
+    tileX < 0 ||
+    tileY < 0 ||
+    tileX >= 2 ** zoom ||
+    tileY >= 2 ** zoom
+  ) {
+    return res.status(400).json({ message: "Invalid weather map tile" });
+  }
+
+  const apiKey = getApiKey();
+  if (!apiKey) {
+    return res.status(503).json({ message: "Weather map is not configured" });
+  }
+
+  try {
+    const tileUrl = `https://tile.openweathermap.org/map/${layer}/${zoom}/${tileX}/${tileY}.png?appid=${apiKey}`;
+    const { data, headers } = await axios.get(tileUrl, {
+      responseType: "arraybuffer",
+      timeout: 10000,
+    });
+    res.set("Content-Type", headers["content-type"] || "image/png");
+    res.set("Cache-Control", "private, max-age=300");
+    return res.status(200).send(Buffer.from(data));
+  } catch (error) {
+    console.error("Weather map tile fetch error:", error.message);
+    return res.status(502).json({ message: "Could not load weather map tile" });
+  }
+};
+
 
 // GET Weather From GPS (Simple - No DB save)
 //    Used by Owner/Driver dashboard widgets
@@ -184,9 +234,17 @@ const getWeatherFromGps = async (req, res) => {
 
     let boat = null;
     if (boatId) {
-      boat = await Boat.findById(boatId);
+      const boatScope = req.user.role === "owner"
+        ? { owner: req.user._id }
+        : req.user.role === "driver"
+          ? { driver: req.user._id }
+          : null;
+      if (!boatScope) {
+        return res.status(403).json({ message: "Owners and assigned drivers only" });
+      }
+      boat = await Boat.findOne({ _id: boatId, ...boatScope });
       if (!boat) {
-        return res.status(404).json({ message: "Boat not found" });
+        return res.status(404).json({ message: "Boat not assigned to your account" });
       }
     }
 
@@ -238,9 +296,18 @@ const getCurrentWeather = async (req, res) => {
     }
 
     // Get boat details
-    const boat = await Boat.findById(boatId);
+    const boatScope = req.user.role === "owner"
+      ? { owner: req.user._id }
+      : req.user.role === "driver"
+        ? { driver: req.user._id }
+        : null;
+    if (!boatScope) {
+      return res.status(403).json({ message: "Owners and assigned drivers only" });
+    }
+
+    const boat = await Boat.findOne({ _id: boatId, ...boatScope });
     if (!boat) {
-      return res.status(404).json({ message: "Boat not found" });
+      return res.status(404).json({ message: "Boat not assigned to your account" });
     }
 
     // Fetch weather
@@ -408,10 +475,60 @@ const getMyWeatherHistory = async (req, res) => {
 const getLatestBoatWeather = async (req, res) => {
   try {
     const { boatId } = req.params;
-
-    const boat = await Boat.findById(boatId);
+    const boatScope = req.user.role === "owner"
+      ? { owner: req.user._id }
+      : req.user.role === "driver"
+        ? { driver: req.user._id }
+        : null;
+    if (!boatScope) {
+      return res.status(403).json({ message: "Owners and assigned drivers only" });
+    }
+    const boat = await Boat.findOne({ _id: boatId, ...boatScope })
+      .select("boatName registrationNumber boatStatus signalLocation");
     if (!boat) {
-      return res.status(404).json({ message: "Boat not found" });
+      return res.status(404).json({ message: "Boat not assigned to your account" });
+    }
+
+    const latestLocation = boat.signalLocation;
+    if (
+      latestLocation?.recordedAt &&
+      Number.isFinite(latestLocation.latitude) &&
+      Number.isFinite(latestLocation.longitude)
+    ) {
+      const cachedWeather = liveWeatherCache.get(String(boat._id));
+      const isCacheFresh = cachedWeather &&
+        Date.now() - cachedWeather.fetchedAt < LIVE_WEATHER_CACHE_MS;
+      const weatherData = isCacheFresh
+        ? cachedWeather.weather
+        : await fetchWeather(latestLocation.latitude, latestLocation.longitude);
+      if (!isCacheFresh) {
+        liveWeatherCache.set(String(boat._id), {
+          weather: weatherData,
+          fetchedAt: Date.now(),
+        });
+      }
+      const currentAlerts = generateAlerts(weatherData);
+      return res.status(200).json({
+        status: "available",
+        boat: {
+          id: boat._id,
+          boatName: boat.boatName,
+          registrationNumber: boat.registrationNumber,
+          boatStatus: boat.boatStatus,
+        },
+        location: {
+          latitude: latestLocation.latitude,
+          longitude: latestLocation.longitude,
+          placeName: "",
+          source: "live_boat_gps",
+          recordedAt: latestLocation.recordedAt,
+        },
+        weather: weatherData,
+        alerts: currentAlerts,
+        checkedByName: null,
+        checkedByRole: "driver",
+        checkedAt: latestLocation.recordedAt,
+      });
     }
 
     // Prefer the latest log submitted by a driver; fall back to any latest log
@@ -459,6 +576,7 @@ const getLatestBoatWeather = async (req, res) => {
 
 // EXPORTS
 module.exports = {
+  getWeatherMapTile,
   getWeatherFromGps,      // Simple weather (no DB save)
   getCurrentWeather,      // Full check + saves log (for admin)
   getDashboardWeather,    // Owner/Driver dashboard widget
