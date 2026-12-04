@@ -227,6 +227,112 @@ const shareLocation = async (req, res) => {
   }
 };
 
+// DRIVER: publish the authenticated phone's current position for its assigned boat
+const updateLiveBoatLocation = async (req, res) => {
+  try {
+    const { boatId, latitude, longitude, accuracy } = req.body;
+    if (
+      !boatId ||
+      !/^[a-f\d]{24}$/i.test(boatId) ||
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      longitude < -180 ||
+      longitude > 180 ||
+      (accuracy !== undefined && (!Number.isFinite(accuracy) || accuracy < 0))
+    ) {
+      return res.status(400).json({ message: "Boat ID and valid GPS coordinates are required" });
+    }
+
+    const recordedAt = new Date();
+    const boat = await Boat.findOneAndUpdate(
+      { _id: boatId, driver: req.user._id },
+      {
+        $set: {
+          "signalLocation.latitude": latitude,
+          "signalLocation.longitude": longitude,
+          "signalLocation.accuracy": accuracy ?? null,
+          "signalLocation.recordedAt": recordedAt,
+        },
+      },
+      { new: true }
+    )
+      .select("_id owner boatName driver")
+      .populate("driver", "name");
+    if (!boat) {
+      return res.status(403).json({ message: "This boat is not assigned to you" });
+    }
+
+    const location = {
+      boatId: String(boat._id),
+      latitude,
+      longitude,
+      accuracy: accuracy ?? null,
+      recordedAt,
+    };
+
+    const io = req.app.get("io");
+    if (io) {
+      const update = {
+        ...location,
+        boatName: boat.boatName,
+        driverName: boat.driver?.name || req.user.name,
+      };
+      io.to(`owner:${boat.owner}`).emit("boat-location:update", update);
+      io.to(`driver:${boat.driver?._id || req.user._id}`).emit("boat-location:update", update);
+    }
+
+    return res.status(200).json({ message: "Boat location updated", location });
+  } catch (error) {
+    console.error("Update live boat location error:", error.message);
+    return res.status(500).json({ message: "Could not update boat location" });
+  }
+};
+
+// OWNER: return a boat's latest position only to its owner
+const getLiveBoatLocation = async (req, res) => {
+  try {
+    if (!/^[a-f\d]{24}$/i.test(req.params.boatId)) {
+      return res.status(400).json({ message: "Invalid boat ID" });
+    }
+
+    const accessFilter = req.user.role === "owner"
+      ? { owner: req.user._id }
+      : req.user.role === "driver"
+        ? { driver: req.user._id }
+        : null;
+    if (!accessFilter) {
+      return res.status(403).json({ message: "Owners and assigned drivers only" });
+    }
+
+    const boat = await Boat.findOne({ _id: req.params.boatId, ...accessFilter })
+      .select("boatName registrationNumber driver signalLocation")
+      .populate("driver", "name");
+    if (!boat) {
+      return res.status(404).json({ message: "Boat not assigned to your account" });
+    }
+
+    return res.status(200).json({
+      boatId: String(boat._id),
+      boatName: boat.boatName,
+      registrationNumber: boat.registrationNumber,
+      driverName: boat.driver?.name || null,
+      location: boat.signalLocation?.recordedAt
+        ? {
+            latitude: boat.signalLocation.latitude,
+            longitude: boat.signalLocation.longitude,
+            accuracy: boat.signalLocation.accuracy,
+            recordedAt: boat.signalLocation.recordedAt,
+          }
+        : null,
+    });
+  } catch (error) {
+    console.error("Get live boat location error:", error.message);
+    return res.status(500).json({ message: "Could not load boat location" });
+  }
+};
+
 module.exports = {
   updateLocation,
   getLatestLocation,
@@ -235,4 +341,6 @@ module.exports = {
   getRequestStatus,
   getDriverRequests,
   shareLocation,
+  updateLiveBoatLocation,
+  getLiveBoatLocation,
 };

@@ -11,8 +11,12 @@ const {
   getRequestStatus,
   getDriverRequests,
   shareLocation,
+  updateLiveBoatLocation,
+  getLiveBoatLocation,
 } = require("../controllers/trackingController");
 
+router.post("/live", protect, updateLiveBoatLocation);
+router.get("/live/:boatId", protect, getLiveBoatLocation);
 router.post("/update", protect, updateLocation);
 router.get("/latest/:boatId", protect, getLatestLocation);
 router.get("/history/:boatId", protect, getLocationHistory);

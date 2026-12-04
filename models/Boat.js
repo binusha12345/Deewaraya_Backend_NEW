@@ -24,6 +24,7 @@ const boatSchema = new mongoose.Schema(
     signalLocation: {
       latitude: { type: Number, default: null },
       longitude: { type: Number, default: null },
+      accuracy: { type: Number, default: null },
       recordedAt: { type: Date, default: null },
       status: { type: String, enum: ["good", "medium", "poor", "offline"], default: null },
     },

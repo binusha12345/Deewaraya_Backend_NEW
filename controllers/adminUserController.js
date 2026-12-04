@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const Boat = require('../models/Boat');
 const nodemailer = require('nodemailer');
+const { postAdminMessage } = require('../services/messageService');
 
 // Get all users
 const getAllUsers = async (req, res) => {
@@ -176,6 +177,11 @@ const sendMessageToUser = async (req, res) => {
 
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    // In-app inbox copy (Messages page) for boat owners and drivers
+    if (['owner', 'driver'].includes(user.role) && message) {
+      await postAdminMessage(user._id, subject ? `${subject}\n\n${message}` : message);
     }
 
     // Setup email transporter
