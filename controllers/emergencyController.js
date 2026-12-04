@@ -2,6 +2,8 @@ const EmergencyLog = require("../models/EmergencyLog");
 const Boat = require("../models/Boat");
 const Notification = require("../models/Notification");
 const { sendEmergencyAlert, sendSafeAlert } = require("../services/emergencyAlertService");
+const Message = require("../models/Message");
+const { createMessage, postSystemMessage, emitTo } = require("../services/messageService");
 
 exports.getEmergencyContacts = async (req, res) => {
   try {
@@ -78,6 +80,22 @@ exports.sendSOS = async (req, res) => {
     await notification.populate("boat", "boatName registrationNumber");
     req.app.get("io")?.to(`owner:${owner._id}`).emit("notification:new", notification);
 
+    // Pinned SOS message in the owner <-> driver chat
+    createMessage({
+      boat: boat._id,
+      owner: owner._id,
+      driver: req.user._id,
+      sender: req.user._id,
+      senderRole: "driver",
+      kind: "sos",
+      text: `${(emergencyType || "emergency").replace(/_/g, " ")}${message ? ` — ${message}` : ""}`.slice(0, 2000),
+      location: coordinatesAvailable ? { latitude: Number(latitude), longitude: Number(longitude), placeName: placeName || "" } : undefined,
+      important: true,
+      pinned: true,
+      pinnedAt: new Date(),
+      readBy: [req.user._id],
+    }).catch((e) => console.warn("SOS chat message failed:", e.message));
+
     let whatsappSent = false;
     try {
       // Pass the voice recording to your alert service
@@ -149,6 +167,12 @@ exports.markSafe = async (req, res) => {
     
     await notification.populate("boat", "boatName registrationNumber");
     req.app.get("io")?.to(`owner:${owner._id}`).emit("notification:new", notification);
+
+    // Unpin SOS messages and post "marked safe" in the chat
+    Message.updateMany({ boat: emergency.boatId._id, kind: "sos", pinned: true }, { pinned: false, pinnedAt: null })
+      .then(() => emitTo([owner._id, req.user._id], "message:refresh", { boatId: String(emergency.boatId._id) }))
+      .catch(() => {});
+    postSystemMessage(emergency.boatId._id, `✅ ${req.user.name || "The driver"} marked safe.`, { important: true, meta: { key: "markedSafe", params: { name: req.user.name || "" } } });
 
     let whatsappSent = false;
     try {
