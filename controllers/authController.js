@@ -697,6 +697,16 @@ const registerUser = async (req, res) => {
     }
 
 
+    //  STEP 9.5: Only these roles may self-register. Truck drivers are created by a
+    //  transport manager and managers by the admin (see /api/transport).
+    if (!["owner", "driver", "buyer"].includes(role)) {
+      return res.status(403).json({
+        success: false,
+        field: "role",
+        message: "This role cannot be self-registered.",
+      });
+    }
+
     //  STEP 10: Hash password
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
