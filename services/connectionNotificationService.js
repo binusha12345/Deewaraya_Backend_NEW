@@ -101,6 +101,8 @@ const publishConnectionNotification = async ({ boat, status, previousStatus, lat
     try {
       const owner = boat.owner?.phone ? boat.owner : await User.findById(boat.owner).select("name phone");
       if (!owner?.phone) throw new Error("Boat owner has no registered phone number");
+      const { getSettings } = require("./userSettingsService");
+      if (!(await getSettings(owner._id)).alerts.offlineBoat) return notification; // owner turned this off in Settings
       const driver = driverName
         ? { name: driverName }
         : boat.driver?.name
