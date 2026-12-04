@@ -53,6 +53,10 @@ const io = new Server(server, {
   cors: { origin: allowedOrigins, methods: ["GET", "POST"] },
 });
 app.set("io", io);
+require("./services/transport/notify").setIo(io);
+const { attachTransportSocket } = require("./services/transport/socket");
+const messageService = require("./services/messageService");
+messageService.setIo(io);
 
 
 // ✅ Socket Authentication (Driver සහ Owner දෙදෙනාටම Allow කර ඇත)
@@ -74,6 +78,11 @@ io.use(async (socket, next) => {
 });
 
 io.on("connection", (socket) => {
+  // Fish transportation module: personal + delivery rooms, live truck GPS
+  attachTransportSocket(io, socket);
+  // Boat messages: presence (online / last seen) + delivery ticks
+  messageService.attachMessageSocket(io, socket);
+
   // Owner කෙනෙක් නම් Real-time Dashboard Updates සඳහා Room එකට එකතු කිරීම
   if (socket.data.userRole === "owner") {
     socket.join(`owner:${socket.data.userId}`);
@@ -167,6 +176,10 @@ app.use("/api/signal", require("./routes/signalRoutes"));
 app.use("/api/emergency", require("./routes/emergencyRoutes"));
 app.use("/api/finance", financeRoutes);
 app.use("/api/financial", financeRoutes);
+app.use("/api/transport", require("./routes/transportRoutes"));
+app.use("/api/messages", require("./routes/messageRoutes"));
+app.use("/api/settings", require("./routes/settingsRoutes"));
+app.use("/api/dashboard", require("./routes/dashboardRoutes"));
 
 app.use("/api/translate", translateRoutes);
 app.use("/api/contact", require("./routes/contact"));
@@ -185,6 +198,12 @@ scheduleMonthlyFinanceEmails();
 
 const { startConnectionMonitor } = require("./jobs/connectionMonitor");
 startConnectionMonitor(io);
+
+const { startWeatherMessageJob } = require("./jobs/weatherMessageJob");
+startWeatherMessageJob();
+
+const { startScheduledMessageJob } = require("./jobs/scheduledMessageJob");
+startScheduledMessageJob();
 
 // ==================== MARKET & FISH PRICE APIS ====================
 app.get("/api/market-prices", (req, res) => {
