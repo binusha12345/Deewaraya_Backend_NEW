@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const { protect } = require("../middleware/authMiddleware");
 const {
+  getWeatherMapTile,
   getWeatherFromGps,
   getCurrentWeather,
   getDashboardWeather,
@@ -12,6 +13,7 @@ const {
 
 
 // USER ROUTES (Owner/Driver)
+router.get("/tiles/:layer/:z/:x/:y.png", protect, getWeatherMapTile);
 
 // Simple GPS weather (no DB log)
 router.get("/gps", protect, getWeatherFromGps);
