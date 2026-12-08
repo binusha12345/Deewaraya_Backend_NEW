@@ -1,33 +1,44 @@
+
+// config/db.js
+
 const mongoose = require("mongoose");
 
-const connectDB = async (retries = 5) => {
-  try {
-    await mongoose.connect(process.env.MONGO_URI, {
-      serverSelectionTimeoutMS: 30000,
-      connectTimeoutMS: 30000,
-      socketTimeoutMS: 60000,
-      family: 4, // Force IPv4 to avoid IPv6 DNS resolution issues
-    });
-    console.log("MongoDB Connected");
+const connectDB = async () => {
 
-    // Auto-reconnect on connection loss
+  if (!process.env.MONGO_URI) {
+    throw new Error("MONGO_URI is missing in .env");
+  }
+
+  try {
+
+    await mongoose.connect(process.env.MONGO_URI, {
+      serverSelectionTimeoutMS: 15000,
+      connectTimeoutMS: 15000,
+      family: 4
+    });
+
+    console.log("✅ MongoDB Connected Successfully");
+
     mongoose.connection.on("disconnected", () => {
-      console.warn("MongoDB disconnected. Attempting to reconnect...");
+      console.warn("⚠️ MongoDB disconnected");
     });
+
     mongoose.connection.on("reconnected", () => {
-      console.log("MongoDB reconnected.");
+      console.log("✅ MongoDB reconnected");
     });
+
+    mongoose.connection.on("error", (error) => {
+      console.error("MongoDB error:", error.message);
+    });
+
+    return true;
+
   } catch (error) {
-    console.error("DB Error:", error.message);
-    if (retries > 0) {
-      const delay = Math.min(5000 * (6 - retries), 30000);
-      console.log(`Retrying MongoDB connection in ${delay / 1000}s... (${retries} retries left)`);
-      setTimeout(() => connectDB(retries - 1), delay);
-    } else {
-      console.error("❌ Could not connect to MongoDB after multiple retries.");
-      // Don't exit - let the server start anyway and retry in the background
-      setTimeout(() => connectDB(5), 30000);
-    }
+
+    console.error("❌ MongoDB Connection Failed:");
+    console.error(error.message);
+
+    throw error;
   }
 };
 
