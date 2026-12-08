@@ -1,6 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { getAccountAccessError, isVerifiedOwner } = require("../utils/accountAccess");
+const {
+  getAccountAccessError,
+  isVerifiedOwner,
+  isAutoActivatableOwner,
+} = require("../utils/accountAccess");
 const { verifiedOwnerOnly } = require("../middleware/authMiddleware");
 
 test("only active, verified owners pass owner authorization", () => {
@@ -24,10 +28,14 @@ test("only active, verified owners pass owner authorization", () => {
   assert.equal(isVerifiedOwner({ role: "driver", verified: true }), false);
 });
 
-test("pending owners and invited drivers cannot sign in", () => {
+test("pending owners, pending drivers, and invited drivers cannot sign in", () => {
   assert.match(
     getAccountAccessError({ role: "owner_applicant", accountStatus: "approval_pending" }),
-    /Admin approval/
+    /awaiting activation/
+  );
+  assert.match(
+    getAccountAccessError({ role: "driver", accountStatus: "approval_pending" }),
+    /Boat Owner approval/
   );
   assert.match(
     getAccountAccessError({ role: "driver", accountStatus: "invited" }),
@@ -37,6 +45,28 @@ test("pending owners and invited drivers cannot sign in", () => {
     getAccountAccessError({ role: "driver", accountStatus: "active" }),
     null
   );
+});
+
+test("owner applications can be activated on login but invitations and rejected owners cannot", () => {
+  assert.equal(isAutoActivatableOwner({
+    role: "owner_applicant",
+    accountStatus: "approval_pending",
+    verificationStatus: "pending",
+    status: "pending",
+  }), true);
+  assert.equal(isAutoActivatableOwner({
+    role: "owner",
+    verified: false,
+    accountStatus: "invited",
+    status: "invited",
+  }), false);
+  assert.equal(isAutoActivatableOwner({
+    role: "owner_applicant",
+    accountStatus: "deactivated",
+    verificationStatus: "rejected",
+    status: "rejected",
+  }), false);
+  assert.equal(isAutoActivatableOwner({ role: "driver", accountStatus: "approval_pending" }), false);
 });
 
 test("verifiedOwnerOnly rejects drivers and permits an approved owner", () => {
