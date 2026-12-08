@@ -1,5 +1,6 @@
 const Boat = require("../models/Boat");
 const User = require("../models/User");
+const Notification = require("../models/Notification");
 const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 const issueAccountInvitation = require("../services/accountInvitationService");
@@ -157,7 +158,7 @@ const getDrivers = async (req, res) => {
       role: "driver",
       $or: [{ ownerId: req.user._id }, { _id: { $in: assignedHere } }],
     })
-      .select("name email phone nic address status accountStatus ownerId boatId")
+      .select("name email phone nic address status accountStatus ownerId boatId verificationStatus")
       .populate("boatId", "boatName registrationNumber")
       .sort({ name: 1 });
     return res.status(200).json(drivers);
@@ -410,6 +411,12 @@ const setOwnerDriverStatus = async (req, res) => {
     if (driver.accountStatus === "invited" && accountStatus === "active") {
       return res.status(409).json({ message: "The driver must accept the invitation before activation" });
     }
+    if (driver.accountStatus === "approval_pending" && accountStatus === "active") {
+      return res.status(409).json({ message: "Approve the driver's registration request before activating the account" });
+    }
+    if (driver.status === "rejected" && accountStatus === "active") {
+      return res.status(409).json({ message: "A rejected driver registration cannot be activated" });
+    }
 
     driver.accountStatus = accountStatus;
     driver.status = accountStatus;
@@ -428,6 +435,164 @@ const setOwnerDriverStatus = async (req, res) => {
   } catch (error) {
     console.error("Update Boat Driver status error:", error.message);
     return res.status(500).json({ message: "Could not update Boat Driver status" });
+  }
+};
+
+const updateOwnerDriverApproval = async (req, res) => {
+  let boatAssigned = false;
+  let driverUpdated = false;
+  let notification;
+  let decisionUpdate;
+  try {
+    if (!/^[a-f\d]{24}$/i.test(req.params.driverId)) {
+      return res.status(400).json({ message: "Invalid driver ID" });
+    }
+    const { decision } = req.body || {};
+    if (!["approved", "rejected"].includes(decision)) {
+      return res.status(400).json({ message: "Select approved or rejected" });
+    }
+
+    const driver = await User.findOne({
+      _id: req.params.driverId,
+      role: "driver",
+      ownerId: req.user._id,
+      accountStatus: "approval_pending",
+      status: "pending",
+    });
+    if (!driver) {
+      return res.status(404).json({ message: "Pending driver registration not found" });
+    }
+
+    notification = await Notification.findOne({
+      owner: req.user._id,
+      boat: driver.boatId,
+      requester: driver._id,
+      type: "driver_registration",
+      requestStatus: "pending",
+    });
+    if (!notification) {
+      return res.status(404).json({ message: "Pending driver notification not found" });
+    }
+
+    if (decision === "approved") {
+      const assignment = await Boat.updateOne(
+        { _id: driver.boatId, owner: req.user._id, driver: null, boatStatus: "ACTIVE" },
+        { $set: { driver: driver._id } }
+      );
+      if (assignment.modifiedCount !== 1) {
+        return res.status(409).json({ message: "This boat is no longer available for driver assignment" });
+      }
+      boatAssigned = true;
+    }
+
+    decisionUpdate = decision === "approved"
+      ? {
+          accountStatus: "active",
+          status: "active",
+          verified: true,
+          verificationStatus: "verified",
+        }
+      : {
+          accountStatus: "deactivated",
+          status: "rejected",
+          verified: false,
+          verificationStatus: "rejected",
+        };
+    const result = await User.updateOne(
+      {
+        _id: driver._id,
+        role: "driver",
+        ownerId: req.user._id,
+        accountStatus: "approval_pending",
+        status: "pending",
+      },
+      { $set: decisionUpdate }
+    );
+    if (result.modifiedCount !== 1) {
+      if (boatAssigned) {
+        await Boat.updateOne(
+          { _id: driver.boatId, owner: req.user._id, driver: driver._id },
+          { $set: { driver: null } }
+        );
+        boatAssigned = false;
+      }
+      return res.status(409).json({ message: "This driver registration has already been processed" });
+    }
+    driverUpdated = true;
+
+    notification.requestStatus = decision;
+    notification.readAt = new Date();
+    await notification.save();
+    await notification.populate([
+      { path: "boat", select: "boatName registrationNumber" },
+      { path: "requester", select: "name email" },
+    ]);
+
+    const io = req.app.get("io");
+    io?.to(`owner:${req.user._id}`).emit("notification:updated", notification);
+    io?.to(`driver:${driver._id}`).emit("driver:registration-decision", { decision });
+    return res.status(200).json({
+      success: true,
+      message: decision === "approved" ? "Boat Driver approved" : "Boat Driver registration rejected",
+      driver: {
+        _id: driver._id,
+        name: driver.name,
+        email: driver.email,
+        accountStatus: decisionUpdate.accountStatus,
+        status: decisionUpdate.status,
+        boatId: driver.boatId,
+      },
+      notification,
+    });
+  } catch (error) {
+    if (notification?._id) {
+      try {
+        await Notification.updateOne(
+          {
+            _id: notification._id,
+            owner: req.user._id,
+            type: "driver_registration",
+          },
+          { $set: { requestStatus: "pending", readAt: null } }
+        );
+      } catch (rollbackError) {
+        console.error("Driver approval notification rollback error:", rollbackError.message);
+      }
+    }
+    if (driverUpdated) {
+      try {
+        await User.updateOne(
+          {
+            _id: req.params.driverId,
+            ownerId: req.user._id,
+            accountStatus: decisionUpdate?.accountStatus,
+            status: decisionUpdate?.status,
+          },
+          {
+            $set: {
+              accountStatus: "approval_pending",
+              status: "pending",
+              verified: false,
+              verificationStatus: "pending",
+            },
+          }
+        );
+      } catch (rollbackError) {
+        console.error("Driver approval account rollback error:", rollbackError.message);
+      }
+    }
+    if (boatAssigned) {
+      try {
+        await Boat.updateOne(
+          { driver: req.params.driverId, owner: req.user._id },
+          { $set: { driver: null } }
+        );
+      } catch (rollbackError) {
+        console.error("Driver approval boat rollback error:", rollbackError.message);
+      }
+    }
+    console.error("Approve Boat Driver error:", error.message);
+    return res.status(500).json({ message: "Could not process driver registration" });
   }
 };
 
@@ -474,6 +639,9 @@ const assignBoatDriver = async (req, res) => {
       if (!driver) return res.status(400).json({ message: "Select a valid driver" });
       if (driver.accountStatus === "deactivated" || driver.status === "banned") {
         return res.status(409).json({ message: "Activate the driver before assigning them to a boat" });
+      }
+      if (driver.accountStatus === "approval_pending" || driver.accountStatus === "invited" || driver.status === "pending") {
+        return res.status(409).json({ message: "Approve or activate the driver before assigning them to a boat" });
       }
       const otherAssignment = await Boat.findOne({
         driver: driver._id,
@@ -539,6 +707,7 @@ module.exports = {
   registerBoatDriver,
   updateOwnerDriver,
   setOwnerDriverStatus,
+  updateOwnerDriverApproval,
   resendOwnerDriverInvitation,
   assignBoatDriver,
 };
