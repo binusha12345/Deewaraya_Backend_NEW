@@ -9,6 +9,9 @@ const fishEntrySchema = new mongoose.Schema(
     unit: { type: String, default: "kg" },
     pricePerUnit: { type: Number, required: true },
     totalPrice: { type: Number, default: 0 },
+    qualityGrade: { type: String, enum: ["A", "B", "C", null], default: null },
+    spoiledQuantity: { type: Number, min: 0, default: 0 },
+    expectedPricePerUnit: { type: Number, min: 0, default: null },
   },
   { _id: false }
 );
