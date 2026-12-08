@@ -1,4 +1,5 @@
 const DailyFinance = require("../models/Finance");
+const Boat = require("../models/Boat");
 const PDFDocument = require("pdfkit");
 const User = require("../models/User");
 const sendEmail = require("../utils/sendEmail"); // ✅ Brevo utility
@@ -20,7 +21,7 @@ exports.createDailyEntry = async (req, res) => {
     console.log("🚀 STEP 2: Body:", JSON.stringify(req.body, null, 2));
     console.log("🚀 STEP 3: User:", req.user?._id);
 
-    const { date, fishEntries, expenses, notes } = req.body;
+    const { date, fishEntries, expenses, notes, boatId } = req.body;
 
     if (!date) {
       return res.status(400).json({ message: "Date is required" });
@@ -34,6 +35,31 @@ exports.createDailyEntry = async (req, res) => {
       return res.status(401).json({ message: "User not authenticated" });
     }
 
+    if (boatId && !/^[a-f\d]{24}$/i.test(boatId)) {
+      return res.status(400).json({ message: "Select a valid boat" });
+    }
+    if (boatId && !(await Boat.exists({ _id: boatId, owner: req.user._id }))) {
+      return res.status(400).json({ message: "Selected boat is not in your fleet" });
+    }
+    const invalidQualityEntry = fishEntries.some((fish) => {
+      const spoiledQuantity = Number(fish.spoiledQuantity ?? 0);
+      const expectedPrice = fish.expectedPricePerUnit;
+      return (
+        (fish.qualityGrade && !["A", "B", "C"].includes(fish.qualityGrade)) ||
+        !Number.isFinite(spoiledQuantity) ||
+        spoiledQuantity < 0 ||
+        (expectedPrice !== undefined &&
+          expectedPrice !== null &&
+          expectedPrice !== "" &&
+          (!Number.isFinite(Number(expectedPrice)) || Number(expectedPrice) < 0))
+      );
+    });
+    if (invalidQualityEntry) {
+      return res.status(400).json({
+        message: "Quality grade, spoiled quantity, or expected unit price is invalid",
+      });
+    }
+
     // Process fish entries
     console.log("🚀 STEP 4: Processing fish");
     const processedFish = fishEntries.map((f) => ({
@@ -42,6 +68,12 @@ exports.createDailyEntry = async (req, res) => {
       unit: f.unit || "kg",
       pricePerUnit: Number(f.pricePerUnit) || 0,
       totalPrice: (Number(f.quantity) || 0) * (Number(f.pricePerUnit) || 0),
+      qualityGrade: f.qualityGrade || null,
+      spoiledQuantity: Number(f.spoiledQuantity) || 0,
+      expectedPricePerUnit:
+        f.expectedPricePerUnit === "" || f.expectedPricePerUnit == null
+          ? null
+          : Number(f.expectedPricePerUnit),
     }));
 
     // Process expenses
@@ -68,6 +100,7 @@ exports.createDailyEntry = async (req, res) => {
     console.log("🚀 STEP 6: Creating document");
     const entry = new DailyFinance({
       ownerId: req.user._id,
+      boatId: boatId || undefined,
       date: new Date(date),
       fishEntries: processedFish,
       expenses: processedExpenses,
@@ -97,6 +130,52 @@ exports.createDailyEntry = async (req, res) => {
       message: error.message || "Server error",
       details: error.errors || null,
     });
+  }
+};
+
+exports.getFinanceAnalytics = async (req, res) => {
+  try {
+    const { startDate, endDate, boatId } = req.query;
+    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+    if (!datePattern.test(startDate || "") || !datePattern.test(endDate || "")) {
+      return res.status(400).json({ message: "Valid startDate and endDate are required" });
+    }
+
+    const start = new Date(`${startDate}T00:00:00.000Z`);
+    const end = new Date(`${endDate}T00:00:00.000Z`);
+    if (
+      Number.isNaN(start.getTime()) ||
+      Number.isNaN(end.getTime()) ||
+      start.toISOString().slice(0, 10) !== startDate ||
+      end.toISOString().slice(0, 10) !== endDate ||
+      start > end
+    ) {
+      return res.status(400).json({ message: "Date range is invalid" });
+    }
+    end.setUTCDate(end.getUTCDate() + 1);
+
+    const boats = await Boat.find({ owner: req.user._id })
+      .select("_id boatName registrationNumber")
+      .sort({ boatName: 1 })
+      .lean();
+    const boatIds = new Set(boats.map((boat) => String(boat._id)));
+    if (boatId && !boatIds.has(String(boatId))) {
+      return res.status(400).json({ message: "Selected boat is not in your fleet" });
+    }
+
+    const entries = await DailyFinance.find({
+      ownerId: req.user._id,
+      date: { $gte: start, $lt: end },
+      ...(boatId ? { boatId } : {}),
+    })
+      .select("boatId date fishEntries totalIncome totalExpenses netProfit expenses")
+      .sort({ date: 1 })
+      .lean();
+
+    return res.json({ success: true, data: { boats, entries } });
+  } catch (error) {
+    console.error("Finance analytics error:", error.message);
+    return res.status(500).json({ message: "Could not load finance analytics" });
   }
 };
 
@@ -156,7 +235,7 @@ exports.getDailyEntryById = async (req, res) => {
 // Update daily entry
 exports.updateDailyEntry = async (req, res) => {
   try {
-    const { fishEntries, expenses, notes } = req.body;
+    const { fishEntries, expenses, notes, boatId } = req.body;
 
     const entry = await DailyFinance.findOne({
       _id: req.params.id,
@@ -172,6 +251,15 @@ exports.updateDailyEntry = async (req, res) => {
         ...fish,
         totalPrice: fish.quantity * fish.pricePerUnit,
       }));
+    }
+    if (boatId !== undefined) {
+      if (boatId && !/^[a-f\d]{24}$/i.test(boatId)) {
+        return res.status(400).json({ message: "Select a valid boat" });
+      }
+      if (boatId && !(await Boat.exists({ _id: boatId, owner: req.user._id }))) {
+        return res.status(400).json({ message: "Selected boat is not in your fleet" });
+      }
+      entry.boatId = boatId || null;
     }
     if (expenses) entry.expenses = expenses;
     if (notes !== undefined) entry.notes = notes;
