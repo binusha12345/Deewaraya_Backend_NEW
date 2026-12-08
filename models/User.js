@@ -50,17 +50,50 @@ const userSchema = new mongoose.Schema(
     role: {
       type: String,
       // buyer / truck_driver / transport_manager belong to the transport module
-      enum: ["owner", "driver", "buyer", "truck_driver", "transport_manager"],
+      enum: ["owner", "owner_applicant", "driver", "buyer", "truck_driver", "transport_manager"],
       required: [true, "Role is required"],
+    },
+    ownerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    boatId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Boat",
+      default: null,
+    },
+    verified: { type: Boolean, default: false },
+    verificationStatus: {
+      type: String,
+      enum: ["not_required", "pending", "verified", "rejected"],
+      default: "not_required",
+    },
+    accountStatus: {
+      type: String,
+      enum: ["active", "invited", "approval_pending", "deactivated"],
+      default: "active",
+    },
+    status: {
+      type: String,
+      enum: ["active", "pending", "invited", "banned", "deactivated", "rejected"],
+      default: "active",
     },
         // Forgot Password Fields
     resetPasswordToken: {
       type: String,
       default: null,
+      select: false,
     },
     resetPasswordExpire: {
       type: Date,
       default: null,
+      select: false,
     },
     profilePicture: {
       type: String,
