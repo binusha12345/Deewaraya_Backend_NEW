@@ -1,6 +1,7 @@
 // authMiddleware.js
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const { getAccountAccessError, isVerifiedOwner } = require("../utils/accountAccess");
 
 
 // PROTECT MIDDLEWARE - Verify JWT Token
@@ -34,6 +35,11 @@ const protect = async (req, res, next) => {
       });
     }
 
+    const accessError = getAccountAccessError(user);
+    if (accessError) {
+      return res.status(403).json({ success: false, message: accessError });
+    }
+
     // Attach full user object to request
     req.user = user;
 
@@ -55,6 +61,16 @@ const protect = async (req, res, next) => {
   }
 };
 
+const verifiedOwnerOnly = (req, res, next) => {
+  if (!isVerifiedOwner(req.user)) {
+    return res.status(403).json({
+      success: false,
+      message: "Only verified Boat Owners can manage Boat Drivers.",
+    });
+  }
+  next();
+};
+
 
 // DRIVER OR ADMIN MIDDLEWARE - Role Check
 const driverOrAdmin = (req, res, next) => {
@@ -69,4 +85,4 @@ const driverOrAdmin = (req, res, next) => {
 };
 
 // EXPORT BOTH MIDDLEWARES
-module.exports = { protect, driverOrAdmin };
+module.exports = { protect, verifiedOwnerOnly, driverOrAdmin };
