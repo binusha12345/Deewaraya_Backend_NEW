@@ -9,6 +9,10 @@ const {
   getAllUsers,
   getUserById,
   verifyUser,
+  rejectOwnerApplication,
+  registerBoatOwner,
+  registerBoatDriver,
+  resendAccountInvitation,
   banUser,
   unbanUser,
   deleteUser,
@@ -43,6 +47,10 @@ router.get('/users', adminAuth, getAllUsers);
 router.get('/users/stats', adminAuth, getUserStats);
 router.get('/users/:id', adminAuth, getUserById);
 router.put('/users/:id/verify', adminAuth, verifyUser);
+router.put('/users/:id/reject', adminAuth, rejectOwnerApplication);
+router.post('/users/owners', adminAuth, registerBoatOwner);
+router.post('/users/drivers', adminAuth, registerBoatDriver);
+router.post('/users/:id/invite', adminAuth, resendAccountInvitation);
 router.put('/users/:id/ban', adminAuth, banUser);
 router.put('/users/:id/unban', adminAuth, unbanUser);
 router.delete('/users/:id', adminAuth, deleteUser);
