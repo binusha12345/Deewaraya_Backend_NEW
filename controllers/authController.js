@@ -3,6 +3,7 @@ const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 const crypto = require("crypto"); 
 const sendEmail = require("../utils/sendEmail");
+const { getAccountAccessError } = require("../utils/accountAccess");
 
 // Token generate function
 const generateToken = (user) => {
@@ -504,6 +505,10 @@ const resetPassword = async (req, res) => {
     user.password = hashedPassword;
     user.resetPasswordToken = null;    // clear token
     user.resetPasswordExpire = null;   // clear expiry
+    if (user.accountStatus === "invited") {
+      user.accountStatus = "active";
+      user.status = "active";
+    }
     await user.save();
 
     // Success response
@@ -571,11 +576,18 @@ const registerUser = async (req, res) => {
       password,
       confirmPassword,
       role,
-    } = req.body;
+    } = req.body || {};
+
+    if (role !== undefined) {
+      return res.status(403).json({
+        success: false,
+        message: "Public registration does not accept a role. Boat Owner accounts require Admin approval; Boat Drivers must be invited by a verified Boat Owner.",
+      });
+    }
 
  
     // STEP 1: Check all required fields    
-    if (!name || !email || !phone || !password || !confirmPassword || !role || !nic || !address) {
+    if (!name || !email || !phone || !password || !confirmPassword || !nic || !address) {
       return res.status(400).json({
         success: false,
         message: "Please fill all required fields",
@@ -697,16 +709,6 @@ const registerUser = async (req, res) => {
     }
 
 
-    //  STEP 9.5: Only these roles may self-register. Truck drivers are created by a
-    //  transport manager and managers by the admin (see /api/transport).
-    if (!["owner", "driver", "buyer"].includes(role)) {
-      return res.status(403).json({
-        success: false,
-        field: "role",
-        message: "This role cannot be self-registered.",
-      });
-    }
-
     //  STEP 10: Hash password
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
@@ -720,17 +722,15 @@ const registerUser = async (req, res) => {
       nic:      cleanNic,
       address:  cleanAddress,
       password: hashedPassword,
-      role,
+      role: "owner_applicant",
+      accountStatus: "approval_pending",
+      verificationStatus: "pending",
+      status: "pending",
     });
-
-
-    // STEP 12: Generate token & send response
-    const token = generateToken(user);
 
     res.status(201).json({
       success: true,
-      message: "User registered successfully",
-      token,
+      message: "Boat Owner application submitted. An Admin must approve it before you can sign in.",
       user: {
         id:      user._id,
         name:    user.name,
@@ -739,6 +739,8 @@ const registerUser = async (req, res) => {
         nic:     user.nic,
         address: user.address,
         role:    user.role,
+        verificationStatus: user.verificationStatus,
+        accountStatus: user.accountStatus,
       },
     });
 
@@ -811,6 +813,11 @@ const loginUser = async (req, res) => {
       });
     }
 
+    const accessError = getAccountAccessError(user);
+    if (accessError) {
+      return res.status(403).json({ success: false, message: accessError });
+    }
+
     const token = generateToken(user);
 
     res.status(200).json({
@@ -825,6 +832,10 @@ const loginUser = async (req, res) => {
         nic:     user.nic,
         address: user.address,
         role:    user.role,
+        verified: user.verified,
+        verificationStatus: user.verificationStatus,
+        accountStatus: user.accountStatus,
+        status: user.status,
       },
     });
 
