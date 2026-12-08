@@ -12,9 +12,13 @@ const {
   getAllBoats,
   getAssignedBoats,
   getDrivers,
+  registerBoatDriver,
+  updateOwnerDriver,
+  setOwnerDriverStatus,
+  resendOwnerDriverInvitation,
   assignBoatDriver,
 } = require("../controllers/boatController");
-const { protect, driverOrAdmin } = require("../middleware/authMiddleware");
+const { protect, verifiedOwnerOnly, driverOrAdmin } = require("../middleware/authMiddleware");
 
 // Multer storage setup
 const storage = multer.diskStorage({
@@ -53,6 +57,10 @@ router.get("/public/:id", async (req, res) => {
 // Protected routes
 router.post("/", protect, upload.single("image"), createBoat);
 router.get("/drivers", protect, getDrivers);
+router.post("/drivers", protect, verifiedOwnerOnly, registerBoatDriver);
+router.put("/drivers/:driverId", protect, verifiedOwnerOnly, updateOwnerDriver);
+router.patch("/drivers/:driverId/status", protect, verifiedOwnerOnly, setOwnerDriverStatus);
+router.post("/drivers/:driverId/invite", protect, verifiedOwnerOnly, resendOwnerDriverInvitation);
 router.get("/assigned", protect, getAssignedBoats);
 router.get("/", protect, getMyBoats);
 router.get("/all", protect, driverOrAdmin, getAllBoats);
