@@ -16,6 +16,7 @@ const {
   updateOwnerDriver,
   setOwnerDriverStatus,
   resendOwnerDriverInvitation,
+  updateOwnerDriverApproval,
   assignBoatDriver,
 } = require("../controllers/boatController");
 const { protect, verifiedOwnerOnly, driverOrAdmin } = require("../middleware/authMiddleware");
@@ -58,6 +59,7 @@ router.get("/public/:id", async (req, res) => {
 router.post("/", protect, upload.single("image"), createBoat);
 router.get("/drivers", protect, getDrivers);
 router.post("/drivers", protect, verifiedOwnerOnly, registerBoatDriver);
+router.patch("/drivers/:driverId/approval", protect, verifiedOwnerOnly, updateOwnerDriverApproval);
 router.put("/drivers/:driverId", protect, verifiedOwnerOnly, updateOwnerDriver);
 router.patch("/drivers/:driverId/status", protect, verifiedOwnerOnly, setOwnerDriverStatus);
 router.post("/drivers/:driverId/invite", protect, verifiedOwnerOnly, resendOwnerDriverInvitation);
