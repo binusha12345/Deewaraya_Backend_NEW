@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const {
   registerUser,
+  registerDriver,
   loginUser,
   checkNameAvailability,
   forgotPassword,     
@@ -16,6 +17,7 @@ const { protect } = require("../middleware/authMiddleware");
 const upload = require("../middleware/upload");                 
 
 router.post("/register", registerUser);
+router.post("/register-driver", registerDriver);
 router.post("/login", loginUser);
 router.get("/check-name/:name", checkNameAvailability); 
 router.put("/profile", protect, updateUserProfile);
