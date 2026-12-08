@@ -13,6 +13,7 @@ const {
   sendMonthlyReportWhatsApp,
   getWhatsAppConnectionStatus,
   getDashboardStats,
+  getFinanceAnalytics,
 } = require("../controllers/financeController");
 
 // Auth Middleware (ඔබේ project එකේ auth middleware එකේ නම අනුව වෙනස් කරන්න)
@@ -20,6 +21,7 @@ const { protect } = require("../middleware/authMiddleware");
 
 // ==================== DASHBOARD & STATS ====================
 router.get("/dashboard-stats", protect, getDashboardStats);
+router.get("/analytics", protect, getFinanceAnalytics);
 
 // ==================== DAILY ENTRIES ====================
 router.route("/daily")
