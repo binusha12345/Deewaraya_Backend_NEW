@@ -1,9 +1,15 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const Boat = require("../models/Boat");
+const Notification = require("../models/Notification");
 const crypto = require("crypto"); 
 const sendEmail = require("../utils/sendEmail");
-const { getAccountAccessError } = require("../utils/accountAccess");
+const {
+  getAccountAccessError,
+  isVerifiedOwner,
+  isAutoActivatableOwner,
+} = require("../utils/accountAccess");
 
 // Token generate function
 const generateToken = (user) => {
@@ -581,13 +587,28 @@ const registerUser = async (req, res) => {
     if (role !== undefined) {
       return res.status(403).json({
         success: false,
-        message: "Public registration does not accept a role. Boat Owner accounts require Admin approval; Boat Drivers must be invited by a verified Boat Owner.",
+        message: "Choose an account type in the registration form. Boat Drivers must be approved by their Boat Owner.",
       });
     }
 
  
     // STEP 1: Check all required fields    
-    if (!name || !email || !phone || !password || !confirmPassword || !nic || !address) {
+    if (
+      typeof name !== "string" ||
+      typeof email !== "string" ||
+      typeof phone !== "string" ||
+      typeof nic !== "string" ||
+      typeof address !== "string" ||
+      typeof password !== "string" ||
+      typeof confirmPassword !== "string" ||
+      !name.trim() ||
+      !email.trim() ||
+      !phone.trim() ||
+      !nic.trim() ||
+      !address.trim() ||
+      !password ||
+      !confirmPassword
+    ) {
       return res.status(400).json({
         success: false,
         message: "Please fill all required fields",
@@ -601,6 +622,28 @@ const registerUser = async (req, res) => {
     const cleanPhone   = phone.trim();
     const cleanNic     = nic.trim();
     const cleanAddress = address.trim();
+
+    if (cleanName.length < 2 || cleanName.length > 50) {
+      return res.status(400).json({
+        success: false,
+        field: "name",
+        message: "Name must be between 2 and 50 characters.",
+      });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({
+        success: false,
+        field: "email",
+        message: "Please enter a valid email address.",
+      });
+    }
+    if (password.length < 5) {
+      return res.status(400).json({
+        success: false,
+        field: "password",
+        message: "Password must be at least 5 characters.",
+      });
+    }
 
   
     // STEP 3: Phone number validation
@@ -722,15 +765,16 @@ const registerUser = async (req, res) => {
       nic:      cleanNic,
       address:  cleanAddress,
       password: hashedPassword,
-      role: "owner_applicant",
-      accountStatus: "approval_pending",
-      verificationStatus: "pending",
-      status: "pending",
+      role: "owner",
+      verified: true,
+      accountStatus: "active",
+      verificationStatus: "verified",
+      status: "active",
     });
 
     res.status(201).json({
       success: true,
-      message: "Boat Owner application submitted. An Admin must approve it before you can sign in.",
+      message: "Boat Owner account created. You can sign in now.",
       user: {
         id:      user._id,
         name:    user.name,
@@ -749,7 +793,7 @@ const registerUser = async (req, res) => {
 
     //  MongoDB duplicate key error backup
     if (error.code === 11000) {
-      const duplicateField = Object.keys(error.keyPattern)[0];
+      const duplicateField = Object.keys(error.keyPattern || error.keyValue || {})[0];
 
       const fieldMessages = {
         name:  "This name is already registered.",
@@ -761,7 +805,7 @@ const registerUser = async (req, res) => {
       return res.status(409).json({
         success: false,
         field: duplicateField,
-        message: fieldMessages[duplicateField] || "Duplicate entry found.",
+        message: fieldMessages[duplicateField] || "A user with this name, email, phone, or NIC already exists.",
       });
     }
 
@@ -778,6 +822,132 @@ const registerUser = async (req, res) => {
       success: false,
       message: "Server error. Please try again.",
     });
+  }
+};
+
+const registerDriver = async (req, res) => {
+  let driver;
+  let notification;
+  try {
+    const {
+      name,
+      email,
+      phone,
+      nic,
+      address,
+      password,
+      confirmPassword,
+      boatRegistrationNumber,
+    } = req.body || {};
+    const cleanName = typeof name === "string" ? name.trim() : "";
+    const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+    const cleanPhone = typeof phone === "string" ? phone.trim() : "";
+    const cleanNic = typeof nic === "string" ? nic.trim() : "";
+    const cleanAddress = typeof address === "string" ? address.trim() : "";
+    const cleanRegistrationNumber = typeof boatRegistrationNumber === "string"
+      ? boatRegistrationNumber.trim()
+      : "";
+
+    if (
+      cleanName.length < 2 ||
+      cleanName.length > 50 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ||
+      !/^[0-9]{10}$/.test(cleanPhone) ||
+      !/^[0-9]{12}$/.test(cleanNic) ||
+      !cleanAddress ||
+      typeof password !== "string" ||
+      password.length < 5 ||
+      password !== confirmPassword ||
+      !cleanRegistrationNumber
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Enter valid driver details, matching passwords, and a boat registration number",
+      });
+    }
+
+    const escapedRegistrationNumber = cleanRegistrationNumber.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const boat = await Boat.findOne({
+      registrationNumber: { $regex: new RegExp(`^${escapedRegistrationNumber}$`, "i") },
+    }).populate("owner", "role verified verificationStatus accountStatus status");
+
+    if (!boat || !isVerifiedOwner(boat.owner)) {
+      return res.status(404).json({ success: false, message: "No active Boat Owner was found for that registration number" });
+    }
+    if (boat.boatStatus !== "ACTIVE") {
+      return res.status(409).json({ success: false, message: "This boat is not accepting driver registrations" });
+    }
+    if (boat.driver) {
+      return res.status(409).json({ success: false, message: "This boat already has an assigned driver" });
+    }
+
+    const escapedName = cleanName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const duplicate = await User.findOne({
+      $or: [
+        { name: { $regex: new RegExp(`^${escapedName}$`, "i") } },
+        { email: cleanEmail },
+        { phone: cleanPhone },
+        { nic: cleanNic },
+      ],
+    }).select("_id");
+    if (duplicate) {
+      return res.status(409).json({
+        success: false,
+        message: "A user with this name, email, phone, or NIC already exists",
+      });
+    }
+
+    driver = await User.create({
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      nic: cleanNic,
+      address: cleanAddress,
+      password: await bcrypt.hash(password, 10),
+      role: "driver",
+      ownerId: boat.owner._id,
+      boatId: boat._id,
+      verificationStatus: "pending",
+      accountStatus: "approval_pending",
+      status: "pending",
+    });
+
+    notification = await Notification.create({
+      owner: boat.owner._id,
+      boat: boat._id,
+      type: "driver_registration",
+      message: `${driver.name} requested access as a driver for ${boat.boatName}.`,
+      requester: driver._id,
+      requestStatus: "pending",
+    });
+    await notification.populate([
+      { path: "boat", select: "boatName registrationNumber" },
+      { path: "requester", select: "name email" },
+    ]);
+    req.app.get("io")?.to(`owner:${boat.owner._id}`).emit("notification:new", notification);
+
+    return res.status(201).json({
+      success: true,
+      message: "Driver registration submitted. You can sign in after the Boat Owner approves your request.",
+      user: {
+        id: driver._id,
+        name: driver.name,
+        email: driver.email,
+        role: driver.role,
+        accountStatus: driver.accountStatus,
+      },
+    });
+  } catch (error) {
+    if (notification?._id) await Notification.deleteOne({ _id: notification._id });
+    if (driver?._id) await User.deleteOne({ _id: driver._id });
+    console.error("Driver registration error:", error.message);
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "A user with this name, email, phone, or NIC already exists",
+      });
+    }
+    return res.status(500).json({ success: false, message: "Could not submit driver registration" });
   }
 };
 
@@ -811,6 +981,15 @@ const loginUser = async (req, res) => {
         success: false,
         message: "Invalid email or password",
       });
+    }
+
+    if (isAutoActivatableOwner(user)) {
+      user.role = "owner";
+      user.verified = true;
+      user.verificationStatus = "verified";
+      user.accountStatus = "active";
+      user.status = "active";
+      await user.save();
     }
 
     const accessError = getAccountAccessError(user);
@@ -850,6 +1029,7 @@ const loginUser = async (req, res) => {
 
 module.exports = {
   registerUser,
+  registerDriver,
   loginUser,
   checkNameAvailability,
   forgotPassword,   
